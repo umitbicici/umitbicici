@@ -1,0 +1,60 @@
+name: Profile images
+
+# Draws the images of the profile README and publishes them on the output branch, which the README reads from.
+# Everything is drawn here, so no outside image service can leave a broken picture on the profile.
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+  push:
+    branches-ignore:
+      - output
+
+permissions:
+  contents: write
+
+concurrency:
+  group: profile-images
+  cancel-in-progress: true
+
+jobs:
+  draw:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install
+        run: python -m pip install --quiet -r .github/profile/requirements.txt
+
+      - name: Test
+        run: python -m unittest discover -s .github/profile/tests
+
+      # A card whose data cannot be read today is not redrawn, so the published one has to be there to stay.
+      - name: Start from the published images
+        run: |
+          mkdir dist
+          if git fetch --quiet --depth 1 origin output; then
+            git archive FETCH_HEAD | tar -x -C dist
+          fi
+
+      - name: Draw
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python .github/profile/draw.py --out dist
+
+      - name: Publish on the output branch
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd dist
+          git init --quiet --initial-branch output
+          git add --all
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit --quiet --message "Profile images"
+          git push --force --quiet "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" output
