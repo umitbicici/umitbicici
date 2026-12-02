@@ -38,4 +38,4 @@ Contributor to [SyncLane](https://github.com/synclane-dev/synclane), an open-sou
   </picture>
 </p>
 
-<!-- The images are drawn once a day by .github/workflows/profile.yml. What they say is in .github/profile/settings.py. -->
+<!-- The images are redrawn every six hours by .github/workflows/profile.yml. What they say is in .github/profile/settings.py. -->

@@ -60,6 +60,18 @@ class FetchCommitsTest(unittest.TestCase):
         self.assertEqual([c.subject for c in commits], ["By name"])
         self.assertTrue(any("author=umitbicici" in u for u in asked))
 
+    def test_the_name_fallback_reads_past_the_first_few_hundred_commits(self):
+        def get(url, token):
+            if "author=" in url:
+                return []
+            page = int(url.split("page=")[-1])
+            if page < 5:
+                return [item("Theirs", "2026-12-01T09:00:00Z", name="Ferhat")] * 100
+            return [item("His, further back", "2026-11-23T09:00:00Z", name="umit")] if page == 5 else []
+
+        commits = fetch_commits("synclane-dev/synclane", "umitbicici", NAMES, "t", get=get)
+        self.assertEqual([c.subject for c in commits], ["His, further back"])
+
     def test_uses_the_login_result_when_there_is_one(self):
         def get(url, token):
             if "author=" in url and "page=1" in url:

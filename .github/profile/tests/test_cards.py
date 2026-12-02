@@ -108,6 +108,17 @@ class CardTest(unittest.TestCase):
         self.assertEqual(len(root.findall(f"{SVG}path")), 30)
         self.assertLessEqual(int(root.get("height")), 260)
 
+    def test_a_label_near_an_edge_is_moved_inside_the_card(self):
+        self.assertEqual(cards.label_x(14, 40), 0)
+        self.assertEqual(cards.label_x(832, 40), 806)
+        self.assertEqual(cards.label_x(400, 40), 380)
+
+    def test_a_monday_on_the_first_or_last_day_keeps_its_date_inside_the_card(self):
+        for today in (dt.date(2026, 12, 1), dt.date(2026, 11, 30)):      # window starts, then ends, on a Monday
+            window = [(today - dt.timedelta(days=29 - i), 1000) for i in range(30)]
+            for g in ET.fromstring(cards.days("dark", window, False)).findall(f"{SVG}g"):
+                self.assertGreaterEqual(float(g.get("transform").split("translate(")[1].split()[0]), 0)
+
     def test_synclane_shows_at_most_five_commits(self):
         many = [Commit(dt.date(2026, 11, 1 + i), f"Commit number {i}") for i in range(12)]
         five = cards.synclane("dark", many[:5], TODAY)

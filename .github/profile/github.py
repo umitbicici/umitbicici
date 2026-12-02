@@ -58,7 +58,7 @@ def parse_commits(items: list, login: str, names: tuple) -> list:
 
 
 def fetch_commits(repo: str, login: str, names: tuple, token: str, get=_get) -> list:
-    """His commits in repo. Asks by login first; if that finds none, reads the latest 300 and matches by name."""
+    """His commits in repo. Asks by login first; if that finds none, reads the latest 1,000 and matches by name."""
     def pages(query: str, limit: int) -> list:
         items = []
         for page in range(1, limit + 1):
@@ -68,7 +68,7 @@ def fetch_commits(repo: str, login: str, names: tuple, token: str, get=_get) -> 
                 break
         return items
 
-    return parse_commits(pages(f"author={login}&", 5), login, names) or parse_commits(pages("", 3), login, names)
+    return parse_commits(pages(f"author={login}&", 5), login, names) or parse_commits(pages("", 10), login, names)
 
 
 def parse_days(payload: dict, today: dt.date) -> tuple:

@@ -7,7 +7,7 @@ like the text around it.
 import datetime as dt
 
 import settings
-from typeset import Canvas, clean, fit, wrap
+from typeset import Canvas, clean, fit, measure, wrap
 
 WIDTH = 846
 THEMES = {
@@ -30,6 +30,11 @@ def ago(day: dt.date, today: dt.date) -> str:
     if days < 60:
         return f"{round(days / 7)} weeks ago"
     return f"{round(days / 30)} months ago"
+
+
+def label_x(cx: float, width: float) -> float:
+    """Where a label centred on cx starts, moved in from the edge if it would leave the card."""
+    return min(max(cx - width / 2, 0), WIDTH - width)
 
 
 def _count(n: int, noun: str) -> str:
@@ -107,10 +112,11 @@ def days(theme: str, days: list, private: bool) -> str:
             height = max(4, n / peak * PLOT)
             canvas.bar(cx - 8, base - height, 16, height, "bar")
             if n == peak and not labelled:
-                canvas.text(cx, base - height - 7, f"{n:,}", 13, 700, "ink", anchor="middle")
+                canvas.text(label_x(cx, measure(f"{n:,}", 13, 700)), base - height - 7, f"{n:,}", 13, 700, "ink")
                 labelled = True
         if day.weekday() == 0:
-            canvas.text(cx, base + 22, f"{day:%b} {day.day}", 13, 400, "muted", anchor="middle")
+            tick = f"{day:%b} {day.day}"
+            canvas.text(label_x(cx, measure(tick, 13, 400)), base + 22, tick, 13, 400, "muted")
     canvas.rect(0, base, WIDTH, 1, "rule", opacity=0.6)
     return canvas.svg(base + 30, f"{title}. {sub}".strip())
 
