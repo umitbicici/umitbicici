@@ -147,6 +147,11 @@ class Canvas:
         extra = (f' rx="{_n(radius)}"' if radius else "") + (f' opacity="{_n(opacity)}"' if opacity != 1 else "")
         self.body.append(f'<rect x="{_n(x)}" y="{_n(y)}" width="{_n(w)}" height="{_n(h)}" fill="{self.theme[color]}"{extra}/>')
 
+    def outline(self, x: float, y: float, w: float, h: float, color: str, radius: float = 0, opacity: float = 1):
+        """A rectangle drawn as a hairline, with nothing inside."""
+        self.body.append(f'<rect x="{_n(x)}" y="{_n(y)}" width="{_n(w)}" height="{_n(h)}" rx="{_n(radius)}" fill="none" '
+                         f'stroke="{self.theme[color]}" stroke-opacity="{_n(opacity)}"/>')
+
     def bar(self, x: float, y: float, w: float, h: float, color: str):
         """A column with its top at y: rounded at the data end, square where it stands on the baseline."""
         r = min(4, h, w / 2)

@@ -102,6 +102,13 @@ class CanvasTest(unittest.TestCase):
         self.assertEqual(len(root.findall(f"{SVG}rect")), 1)
         self.assertIn("#EB6A22", ET.tostring(root, encoding="unicode"))
 
+    def test_an_outline_is_a_rectangle_that_is_not_filled(self):
+        canvas = Canvas(846, THEME)
+        canvas.outline(0, 0, 100, 40, "rule", radius=10, opacity=0.35)
+        rect = ET.fromstring(canvas.svg(40, "x")).find(f"{SVG}rect")
+        self.assertEqual((rect.get("fill"), rect.get("stroke"), rect.get("rx")), ("none", THEME["rule"], "10"))
+        self.assertEqual(rect.get("stroke-opacity"), "0.35")
+
 
 if __name__ == "__main__":
     unittest.main()

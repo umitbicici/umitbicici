@@ -43,10 +43,12 @@ jobs:
             git archive FETCH_HEAD | tar -x -C dist
           fi
 
+      # Only main clears away the images that no card draws any more: a branch that drops a card must not take
+      # that card off the profile before it is merged.
       - name: Draw
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python .github/profile/draw.py --out dist
+        run: python .github/profile/draw.py --out dist ${{ github.ref == 'refs/heads/main' && '--prune' || '' }}
 
       - name: Publish on the output branch
         env:

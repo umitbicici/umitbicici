@@ -13,14 +13,16 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import draw  # noqa: E402
 from github import Commit  # noqa: E402
 
-ALL = sorted(f"{name}-{theme}.svg" for name in ("hero", "synclane", "days", "tools") for theme in ("dark", "light"))
+CARDS = ("hero", "numbers", "languages", "hours", "opensource", "stack")
+NEEDS_THE_COUNT = ("numbers", "languages", "hours")
+ALL = sorted(f"{name}-{theme}.svg" for name in CARDS for theme in ("dark", "light"))
 INPUT = {
     "commits": [{"commit": {"author": {"name": "umit", "date": "2026-11-23T09:00:00Z"}, "message": "A job carries arguments"},
                  "author": {"login": "umitbicici"}, "parents": [{"sha": "a"}]}],
-    "days": {"data": {"user": {"contributionsCollection": {
-        "restrictedContributionsCount": 3,
-        "contributionCalendar": {"weeks": [{"contributionDays": [{"date": "2026-12-01", "contributionCount": 4}]}]}}}}},
 }
+COUNT = {"commits": 12, "repositories": 2, "active_days": 3,
+         "work": {"since": "2026-10", "commits": 9, "lines_added": 300,
+                  "months": [["2026-10", {"C#": 4}], ["2026-11", {"TypeScript": 5}]], "hours": [[1, 10, 9]]}}
 
 
 def boom(*args, **kwargs):
@@ -31,65 +33,121 @@ def some_commits(*args, **kwargs):
     return [Commit(dt.date(2026, 11, 23), "A job carries arguments")]
 
 
-def some_days(login, token, today, **kwargs):
-    return [(today - dt.timedelta(days=29 - i), i % 3) for i in range(30)], False
-
-
 class DrawTest(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.dir.cleanup)
-        self.out = self.dir.name
+        self.out = os.path.join(self.dir.name, "dist")
+        os.makedirs(self.out)
+        self.count = os.path.join(self.dir.name, "work.json")
+        with open(self.count, "w") as f:
+            json.dump(COUNT, f)
 
-    def test_input_file_gives_all_eight_images(self):
-        path = os.path.join(self.out, "in.json")
-        with open(path, "w") as f:
-            json.dump(INPUT, f)
-        code = draw.main(["--out", self.out, "--input", path, "--today", "2026-12-02"])
-        self.assertEqual(code, 0)
-        self.assertEqual(sorted(n for n in os.listdir(self.out) if n.endswith(".svg")), ALL)
+    def written(self):
+        return sorted(n for n in os.listdir(self.out) if n.endswith(".svg"))
 
-    def test_a_failed_commit_fetch_keeps_the_published_card_and_draws_the_rest(self):
-        kept = os.path.join(self.out, "synclane-dark.svg")
-        with open(kept, "w") as f:
-            f.write("yesterday's card")
+    def draw(self, *more, fetch_commits=some_commits):
         log = io.StringIO()
         with contextlib.redirect_stderr(log):
-            code = draw.main(["--out", self.out, "--today", "2026-12-02"], fetch_commits=boom, fetch_days=some_days)
+            code = draw.main(["--out", self.out, "--data", self.count, *more], fetch_commits=fetch_commits)
+        return code, log.getvalue()
+
+    def test_input_file_gives_all_twelve_images(self):
+        path = os.path.join(self.dir.name, "in.json")
+        with open(path, "w") as f:
+            json.dump(INPUT, f)
+        code, _ = self.draw("--input", path)
         self.assertEqual(code, 0)
-        self.assertIn("synclane-dark.svg not redrawn", log.getvalue())
-        self.assertIn("rate limit exceeded", log.getvalue())
+        self.assertEqual(self.written(), ALL)
+
+    def test_the_count_that_is_committed_is_what_is_drawn_by_default(self):
+        with contextlib.redirect_stderr(io.StringIO()):
+            code = draw.main(["--out", self.out], fetch_commits=some_commits)
+        self.assertEqual(code, 0)
+        self.assertEqual(self.written(), ALL)
+
+    def test_a_failed_commit_fetch_keeps_the_published_card_and_draws_the_rest(self):
+        kept = os.path.join(self.out, "opensource-dark.svg")
+        with open(kept, "w") as f:
+            f.write("yesterday's card")
+        code, log = self.draw(fetch_commits=boom)
+        self.assertEqual(code, 0)
+        self.assertIn("opensource-dark.svg not redrawn", log)
+        self.assertIn("rate limit exceeded", log)
         with open(kept) as f:
             self.assertEqual(f.read(), "yesterday's card")
-        written = sorted(n for n in os.listdir(self.out) if n.endswith(".svg"))
-        self.assertEqual(written, [n for n in ALL if n != "synclane-light.svg"])
+        self.assertEqual(self.written(), [n for n in ALL if n != "opensource-light.svg"])
 
-    def test_a_failed_contributions_fetch_still_draws_the_commits(self):
-        with contextlib.redirect_stderr(io.StringIO()):
-            code = draw.main(["--out", self.out, "--today", "2026-12-02"], fetch_commits=some_commits, fetch_days=boom)
+    def test_a_missing_count_keeps_the_three_cards_that_need_it_and_draws_the_rest(self):
+        os.remove(self.count)
+        code, log = self.draw()
         self.assertEqual(code, 0)
-        written = sorted(n for n in os.listdir(self.out) if n.endswith(".svg"))
-        self.assertEqual(written, [n for n in ALL if not n.startswith("days-")])
+        self.assertIn("numbers-dark.svg not redrawn", log)
+        self.assertEqual(self.written(), [n for n in ALL if not n.startswith(NEEDS_THE_COUNT)])
+
+    def test_a_count_that_is_not_json_is_treated_like_a_missing_one(self):
+        with open(self.count, "w") as f:
+            f.write("{ not json")
+        code, log = self.draw()
+        self.assertEqual(code, 0)
+        self.assertIn("hours-light.svg not redrawn", log)
+        self.assertEqual(self.written(), [n for n in ALL if not n.startswith(NEEDS_THE_COUNT)])
+
+    def test_a_count_with_a_part_missing_is_treated_like_a_missing_one(self):
+        with open(self.count, "w") as f:
+            json.dump({"commits": 3}, f)
+        code, _ = self.draw()
+        self.assertEqual(code, 0)
+        self.assertEqual(self.written(), [n for n in ALL if not n.startswith(NEEDS_THE_COUNT)])
 
     def test_creates_the_output_directory(self):
-        out = os.path.join(self.out, "new", "dist")
-        draw.main(["--out", out, "--today", "2026-12-02"], fetch_commits=some_commits, fetch_days=some_days)
-        self.assertEqual(sorted(os.listdir(out)), ALL)
+        self.out = os.path.join(self.dir.name, "new", "dist")
+        self.draw()
+        self.assertEqual(sorted(os.listdir(self.out)), ALL)
+
+    def test_images_no_card_draws_any_more_stay_unless_asked(self):
+        for name in ("days-dark.svg", "tools-light.svg"):
+            open(os.path.join(self.out, name), "w").close()
+        self.draw()
+        self.assertEqual(self.written(), sorted(ALL + ["days-dark.svg", "tools-light.svg"]))
+
+    def test_prune_removes_images_no_card_draws_any_more_and_nothing_else(self):
+        for name in ("days-dark.svg", "tools-light.svg", "notes.txt"):
+            open(os.path.join(self.out, name), "w").close()
+        self.draw("--prune")
+        self.assertEqual(sorted(os.listdir(self.out)), sorted(ALL + ["notes.txt"]))
+
+    def test_prune_keeps_a_published_card_that_could_not_be_redrawn(self):
+        kept = os.path.join(self.out, "opensource-dark.svg")
+        open(kept, "w").close()
+        self.draw("--prune", fetch_commits=boom)
+        self.assertTrue(os.path.exists(kept))
 
 
-class ReadmeTest(unittest.TestCase):
+class RepositoryTest(unittest.TestCase):
     ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
-    def test_the_readme_shows_exactly_the_images_that_are_drawn(self):
+    def readme(self):
         with open(os.path.join(self.ROOT, "README.md"), encoding="utf-8") as f:
-            readme = f.read()
-        shown = set(re.findall(r"/umitbicici/umitbicici/output/([a-z]+-(?:dark|light)\.svg)", readme))
+            return f.read()
+
+    def test_the_readme_shows_exactly_the_images_that_are_drawn(self):
+        shown = set(re.findall(r"/umitbicici/umitbicici/output/([a-z]+-(?:dark|light)\.svg)", self.readme()))
         self.assertEqual(sorted(shown), ALL)
 
     def test_every_picture_has_an_alt_text(self):
-        with open(os.path.join(self.ROOT, "README.md"), encoding="utf-8") as f:
-            readme = f.read()
-        self.assertEqual(len(re.findall(r"<img [^>]*alt=\"[^\"]{10,}\"", readme)), 4)
+        self.assertEqual(len(re.findall(r"<img [^>]*alt=\"[^\"]{10,}\"", self.readme())), len(CARDS))
+
+    def test_the_committed_count_holds_totals_and_names_nothing(self):
+        with open(os.path.join(self.ROOT, ".github", "profile", "data", "work.json"), encoding="utf-8") as f:
+            count = json.load(f)
+        self.assertEqual(sorted(count), ["active_days", "commits", "repositories", "work"])
+        self.assertEqual(sorted(count["work"]), ["commits", "hours", "lines_added", "months", "since"])
+        for month, files in count["work"]["months"]:
+            self.assertRegex(month, r"^\d{4}-\d{2}$")
+            self.assertLessEqual(set(files), {"TypeScript", "C#", "HTML", "SCSS", "Other"})
+        for cell in count["work"]["hours"]:
+            self.assertTrue(all(isinstance(n, int) for n in cell) and len(cell) == 3)
 
 
 if __name__ == "__main__":

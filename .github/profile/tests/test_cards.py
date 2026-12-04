@@ -3,85 +3,78 @@ import os
 import sys
 import unittest
 import xml.etree.ElementTree as ET
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import cards  # noqa: E402
+import settings  # noqa: E402
 from github import Commit  # noqa: E402
 
 SVG = "{http://www.w3.org/2000/svg}"
-TODAY = dt.date(2026, 12, 2)
-
-
-def month(counts):
-    """Thirty days ending TODAY with the given counts (padded with zeros at the start)."""
-    counts = [0] * (30 - len(counts)) + list(counts)
-    return [(TODAY - dt.timedelta(days=29 - i), n) for i, n in enumerate(counts)]
-
-
 COMMITS = [
     Commit(dt.date(2026, 11, 23), "A job carries arguments its handler reads"),
     Commit(dt.date(2026, 11, 20), "Search the actions log and count it on request"),
 ]
-MONTH = month([0, 2, 7, 10, 4, 0, 1, 3, 12, 2, 8, 0, 0, 5, 9, 3, 6, 0, 4, 2, 1, 0, 0, 2, 9, 6, 3, 0, 5, 7])
+DATA = {"commits": 5549, "repositories": 69, "active_days": 629,
+        "work": {"since": "2024-05", "commits": 5217, "lines_added": 477259, "months": [], "hours": []}}
+EMPTY = {"commits": 0, "repositories": 0, "active_days": 0,
+         "work": {"since": None, "commits": 0, "lines_added": 0, "months": [], "hours": []}}
 
 
-class AgoTest(unittest.TestCase):
-    def ago(self, days):
-        return cards.ago(TODAY - dt.timedelta(days=days), TODAY)
-
-    def test_today_and_yesterday(self):
-        self.assertEqual(self.ago(0), "today")
-        self.assertEqual(self.ago(1), "yesterday")
-
-    def test_days_up_to_thirteen(self):
-        self.assertEqual(self.ago(2), "2 days ago")
-        self.assertEqual(self.ago(13), "13 days ago")
-
-    def test_weeks_from_fourteen_days(self):
-        self.assertEqual(self.ago(14), "2 weeks ago")
-        self.assertEqual(self.ago(59), "8 weeks ago")
-
-    def test_months_from_sixty_days(self):
-        self.assertEqual(self.ago(60), "2 months ago")
+def height(svg):
+    return int(ET.fromstring(svg).get("height"))
 
 
-class CopyTest(unittest.TestCase):
-    def test_days_title_counts_the_month(self):
-        self.assertEqual(cards.days_title(MONTH), "111 contributions in the last 30 days")
+def label(svg):
+    return ET.fromstring(svg).get("aria-label")
 
-    def test_days_title_for_one(self):
-        self.assertEqual(cards.days_title(month([1])), "1 contribution in the last 30 days")
 
-    def test_days_title_for_none(self):
-        self.assertEqual(cards.days_title(month([])), "No contributions in the last 30 days")
+def right_edges(svg):
+    """Where the last glyph of every line of text starts, to check that nothing leaves the card."""
+    for g in ET.fromstring(svg).findall(f"{SVG}g"):
+        scale = float(g.get("transform").split("scale(")[1].split()[0])
+        x0 = float(g.get("transform").split("translate(")[1].split()[0])
+        yield x0 + float(g.findall(f"{SVG}use")[-1].get("x")) * scale
 
-    def test_days_sub_says_how_many_days_were_active(self):
-        self.assertEqual(cards.days_sub(MONTH, False), "Active on 22 of 30 days.")
 
-    def test_days_sub_says_when_private_work_is_included(self):
-        self.assertEqual(cards.days_sub(MONTH, True), "Active on 22 of 30 days, private repositories included.")
+class CompactTest(unittest.TestCase):
+    def test_small_numbers_are_written_out(self):
+        self.assertEqual(cards.compact(0), "0")
+        self.assertEqual(cards.compact(999), "999")
+        self.assertEqual(cards.compact(5549), "5,549")
 
-    def test_days_sub_is_empty_for_an_empty_month(self):
-        self.assertEqual(cards.days_sub(month([]), True), "")
+    def test_tens_of_thousands_keep_one_decimal(self):
+        self.assertEqual(cards.compact(21895), "21.9k")
+        self.assertEqual(cards.compact(20000), "20k")
 
-    def test_synclane_sub_counts_commits_and_dates_the_latest(self):
-        self.assertEqual(cards.synclane_sub(COMMITS, TODAY), "2 commits so far, the latest 9 days ago.")
+    def test_hundreds_of_thousands_are_whole(self):
+        self.assertEqual(cards.compact(477259), "477k")
 
-    def test_synclane_sub_for_one_commit(self):
-        self.assertEqual(cards.synclane_sub(COMMITS[:1], TODAY), "1 commit so far, the latest 9 days ago.")
+    def test_millions(self):
+        self.assertEqual(cards.compact(1200000), "1.2M")
 
-    def test_synclane_sub_without_commits(self):
-        self.assertEqual(cards.synclane_sub([], TODAY), "Nothing here yet.")
+
+class FlowTest(unittest.TestCase):
+    def test_items_that_fit_stay_on_one_line(self):
+        self.assertEqual(cards.flow(["C#", ".NET"], 15, 500, 400), ["C#  ·  .NET"])
+
+    def test_a_line_breaks_between_items_and_never_ends_with_the_separator(self):
+        lines = cards.flow(["PostgreSQL", "SQL Server", "MongoDB", "Redis"], 15, 500, 200)
+        self.assertGreater(len(lines), 1)
+        self.assertEqual("  ·  ".join(lines), "PostgreSQL  ·  SQL Server  ·  MongoDB  ·  Redis")
+
+    def test_no_items_no_lines(self):
+        self.assertEqual(cards.flow([], 15, 500, 200), [])
 
 
 class CardTest(unittest.TestCase):
     def every(self):
         for theme in ("dark", "light"):
             yield cards.hero(theme)
-            yield cards.synclane(theme, COMMITS, TODAY)
-            yield cards.days(theme, MONTH, True)
-            yield cards.tools(theme)
+            yield cards.numbers(theme, DATA)
+            yield cards.opensource(theme, COMMITS)
+            yield cards.stack(theme)
 
     def test_every_card_is_a_well_formed_846_wide_svg_without_text_elements(self):
         for svg in self.every():
@@ -90,59 +83,92 @@ class CardTest(unittest.TestCase):
             self.assertNotIn("<text", svg)
             self.assertGreater(int(root.get("height")), 40)
 
+    def test_nothing_is_drawn_outside_the_card(self):
+        for svg in self.every():
+            for edge in right_edges(svg):
+                self.assertLess(edge, 846)
+
     def test_dark_and_light_differ(self):
-        self.assertNotEqual(cards.tools("dark"), cards.tools("light"))
-        self.assertIn(cards.THEMES["light"]["ink"], cards.tools("light"))
+        self.assertNotEqual(cards.stack("dark"), cards.stack("light"))
+        self.assertIn(cards.THEMES["light"]["ink"], cards.stack("light"))
 
-    def test_days_draws_one_bar_per_active_day(self):
-        root = ET.fromstring(cards.days("dark", MONTH, False))
-        self.assertEqual(len(root.findall(f"{SVG}path")), 22)
+    def test_no_card_uses_the_old_orange(self):
+        for svg in self.every():
+            self.assertNotIn("#EB6A22", svg)
+            self.assertNotIn("#D4571A", svg)
 
-    def test_days_draws_no_bar_for_an_empty_month(self):
-        root = ET.fromstring(cards.days("dark", month([]), False))
-        self.assertEqual(len(root.findall(f"{SVG}path")), 0)
 
-    def test_no_bar_is_taller_than_the_plot(self):
-        tall = month([500] + [1] * 29)
-        root = ET.fromstring(cards.days("dark", tall, False))
-        self.assertEqual(len(root.findall(f"{SVG}path")), 30)
-        self.assertLessEqual(int(root.get("height")), 260)
+class NumbersTest(unittest.TestCase):
+    def test_says_the_totals(self):
+        said = label(cards.numbers("dark", DATA))
+        self.assertIn("5,549 commits, at work and on my own projects", said)
+        self.assertIn("629 active days", said)
+        self.assertIn("69 repositories", said)
+        self.assertIn("477k lines added at work", said)
 
-    def test_a_label_near_an_edge_is_moved_inside_the_card(self):
-        self.assertEqual(cards.label_x(14, 40), 0)
-        self.assertEqual(cards.label_x(832, 40), 806)
-        self.assertEqual(cards.label_x(400, 40), 380)
+    def test_says_nothing_about_a_date(self):
+        said = label(cards.numbers("dark", DATA))
+        for word in ("today", "week", "2024", "2026", "since"):
+            self.assertNotIn(word, said)
 
-    def test_a_monday_on_the_first_or_last_day_keeps_its_date_inside_the_card(self):
-        for today in (dt.date(2026, 12, 1), dt.date(2026, 11, 30)):      # window starts, then ends, on a Monday
-            window = [(today - dt.timedelta(days=29 - i), 1000) for i in range(30)]
-            for g in ET.fromstring(cards.days("dark", window, False)).findall(f"{SVG}g"):
-                self.assertGreaterEqual(float(g.get("transform").split("translate(")[1].split()[0]), 0)
+    def test_an_empty_count_is_still_a_card(self):
+        self.assertIn("0 commits", label(cards.numbers("light", EMPTY)))
 
-    def test_synclane_shows_at_most_five_commits(self):
+    def test_a_very_large_count_stays_inside_the_card(self):
+        huge = dict(DATA, commits=123456789, active_days=99999, repositories=9999)
+        for edge in right_edges(cards.numbers("dark", huge)):
+            self.assertLess(edge, 846)
+
+
+class OpenSourceTest(unittest.TestCase):
+    def test_names_the_project_and_what_it_is(self):
+        said = label(cards.opensource("dark", COMMITS))
+        self.assertIn("Open source: SyncLane", said)
+        self.assertIn(settings.REPO_ABOUT, said)
+        self.assertIn("A job carries arguments its handler reads", said)
+
+    def test_shows_no_dates(self):
+        said = label(cards.opensource("dark", COMMITS))
+        for word in ("Nov", "2026", "ago", "latest"):
+            self.assertNotIn(word, said)
+
+    def test_shows_at_most_five_subjects(self):
         many = [Commit(dt.date(2026, 11, 1 + i), f"Commit number {i}") for i in range(12)]
-        five = cards.synclane("dark", many[:5], TODAY)
-        self.assertEqual(ET.fromstring(cards.synclane("dark", many, TODAY)).get("height"), ET.fromstring(five).get("height"))
+        self.assertEqual(height(cards.opensource("dark", many)), height(cards.opensource("dark", many[:5])))
+        self.assertNotIn("Commit number 5", label(cards.opensource("dark", many)))
 
-    def test_synclane_without_commits_is_still_a_card(self):
-        root = ET.fromstring(cards.synclane("dark", [], TODAY))
-        self.assertIn("Nothing here yet.", root.get("aria-label"))
+    def test_without_commits_it_is_still_a_card(self):
+        self.assertIn("Open source: SyncLane", label(cards.opensource("dark", [])))
 
     def test_a_very_long_subject_stays_inside_the_card(self):
         long = [Commit(dt.date(2026, 11, 23), "word " * 80)]
         short = [Commit(dt.date(2026, 11, 23), "word")]
-        self.assertEqual(ET.fromstring(cards.synclane("dark", long, TODAY)).get("height"),
-                         ET.fromstring(cards.synclane("dark", short, TODAY)).get("height"))
-        for g in ET.fromstring(cards.synclane("dark", long, TODAY)).findall(f"{SVG}g"):
-            scale = float(g.get("transform").split("scale(")[1].split()[0])
-            x0 = float(g.get("transform").split("translate(")[1].split()[0])
-            last = g.findall(f"{SVG}use")[-1]
-            self.assertLess(x0 + float(last.get("x")) * scale, 846)
+        self.assertEqual(height(cards.opensource("dark", long)), height(cards.opensource("dark", short)))
+        for edge in right_edges(cards.opensource("dark", long)):
+            self.assertLess(edge, 846)
 
     def test_markup_and_emoji_in_a_subject_do_not_break_the_card(self):
         odd = [Commit(dt.date(2026, 11, 23), 'Fix <T> & "quotes" 🚀 日本語 in jobs')]
-        root = ET.fromstring(cards.synclane("light", odd, TODAY))
-        self.assertEqual(root.get("width"), "846")
+        self.assertEqual(ET.fromstring(cards.opensource("light", odd)).get("width"), "846")
+
+
+class StackTest(unittest.TestCase):
+    def test_says_every_layer_with_its_tools(self):
+        said = label(cards.stack("dark"))
+        for name, about, tools in settings.STACK:
+            self.assertIn(name, said)
+            self.assertIn(tools[0], said)
+            self.assertIn(tools[-1], said)
+
+    def test_a_layer_with_many_tools_makes_the_card_taller_instead_of_wider(self):
+        long = [("Backend", "Services", [f"Tool number {i}" for i in range(40)])]
+        with mock.patch.object(settings, "STACK", long):
+            tall = cards.stack("dark")
+        with mock.patch.object(settings, "STACK", [("Backend", "Services", ["C#"])]):
+            short = cards.stack("dark")
+        self.assertGreater(height(tall), height(short) + 100)
+        for edge in right_edges(tall):
+            self.assertLess(edge, 846)
 
 
 if __name__ == "__main__":
