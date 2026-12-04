@@ -171,6 +171,15 @@ class OnDiskTest(unittest.TestCase):
         self.assertEqual((records[0].day, records[0].weekday, records[0].hour), ("2026-11-23", 1, 10))
         self.assertEqual((records[0].files, records[0].lines), ({"C#": 1, "TypeScript": 1}, 3))
 
+    def test_other_people_s_commits_in_the_same_repository_are_left_out(self):
+        path = make_repo(self.root, "api", "Someone Else", {"src/a.cs": "one\n"})
+        with open(os.path.join(path, "src", "b.cs"), "w") as f:
+            f.write("one\ntwo\n")
+        git(path, "add", "--all")
+        git(path, "-c", "user.name=Ümit Biçici", "-c", "user.email=someone@example.com", "commit", "--quiet", "-m", "Second")
+        records = snapshot.read_repo(path, NAMES, stat=True)
+        self.assertEqual([(r.files, r.lines) for r in records], [({"C#": 1}, 2)])
+
     def test_reads_only_the_commits_when_files_are_not_wanted(self):
         path = make_repo(self.root, "api", "umit", {"src/a.cs": "one\n"})
         records = snapshot.read_repo(path, NAMES, stat=False)

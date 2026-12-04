@@ -109,9 +109,9 @@ def summarise(work: list, other: list) -> dict:
     }
 
 
-def _git(path: str, *args) -> str:
-    """What a git command prints, or nothing when it fails."""
-    done = subprocess.run(["git", "-C", path, "-c", "core.quotepath=off", *args], capture_output=True)
+def _git(path: str, *args, given: str = "") -> str:
+    """What a git command prints, or nothing when it fails. given is what it reads."""
+    done = subprocess.run(["git", "-C", path, "-c", "core.quotepath=off", *args], input=given.encode(), capture_output=True)
     return done.stdout.decode("utf-8", "replace") if done.returncode == 0 else ""
 
 
@@ -132,8 +132,15 @@ def origin(path: str) -> str:
 
 
 def read_repo(path: str, names: tuple, stat: bool) -> list:
-    """My commits on every branch of the repository at path, without merges; with their changed files if stat."""
-    return parse_log(_git(path, "log", "--all", "--no-merges", *LOG_FORMAT, *(["--numstat"] if stat else [])), names)
+    """My commits on every branch of the repository at path, without merges; with their changed files if stat.
+
+    The files are asked for my commits only: git would otherwise compare every commit of everyone in the repository.
+    """
+    mine = parse_log(_git(path, "log", "--all", "--no-merges", *LOG_FORMAT), names)
+    if not (stat and mine):
+        return mine
+    return parse_log(_git(path, "log", "--no-walk=unsorted", "--stdin", "--numstat", *LOG_FORMAT,
+                          given="\n".join(r.sha for r in mine) + "\n"), names)
 
 
 def dumps(summary: dict) -> str:
