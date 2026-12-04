@@ -59,6 +59,12 @@ class LanguageTest(unittest.TestCase):
         self.assertEqual(snapshot.language("src/{old => new}/Planner.cs"), "C#")
         self.assertEqual(snapshot.language("notes.txt => Planner.cs"), "C#")
 
+    def test_a_file_renamed_inside_a_skipped_folder_is_still_not_counted(self):
+        self.assertIsNone(snapshot.language("web/node_modules/{left => right}/index.ts"))
+        self.assertIsNone(snapshot.language("api/{src => bin}/Api.cs"))
+        self.assertEqual(snapshot.language("api/{bin => src}/Api.cs"), "C#")
+        self.assertEqual(snapshot.language("web/{ => app}/list.ts"), "TypeScript")
+
 
 class ParseLogTest(unittest.TestCase):
     def test_keeps_only_the_commits_of_the_named_author(self):

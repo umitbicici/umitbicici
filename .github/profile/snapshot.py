@@ -14,6 +14,7 @@ Commit the file to publish new numbers.
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -31,6 +32,7 @@ SKIPPED_FOLDERS = {"node_modules", "dist", "wwwroot", "Migrations", "bin", "obj"
                    "libs", "public"}
 SKIPPED_ENDINGS = ("package-lock.json", "yarn.lock", ".min.js", ".min.css", ".designer.cs", ".snap", ".svg", ".map")
 DEPTH = 4           # how far below a folder a repository is looked for
+RENAMED = re.compile(r"\{[^{}]* => ([^{}]*)\}")
 LOG_FORMAT = ["--date=format:%Y-%m-%d %u %H", "--format=@%H%x09%an%x09%ad"]
 
 
@@ -41,8 +43,8 @@ def _key(name: str) -> str:
 
 def language(path: str):
     """The language a changed file counts for, or None when the file is not counted."""
-    path = path.split(" => ")[-1].replace("}", "")
-    parts = path.split("/")
+    path = RENAMED.sub(r"\1", path).split(" => ")[-1]        # git writes a rename as a/{old => new}/b or old => new
+    parts = [part for part in path.split("/") if part]
     if SKIPPED_FOLDERS.intersection(parts[:-1]) or path.lower().endswith(SKIPPED_ENDINGS):
         return None
     name = parts[-1]
